@@ -1,26 +1,30 @@
 import { useState, useCallback, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import StartScreen      from './components/screens/StartScreen';
-import PauseMenu        from './components/screens/PauseMenu';
-import LevelTransition  from './components/screens/LevelTransition';
-import VictoryScreen    from './components/screens/VictoryScreen';
-import GameOverScreen   from './components/screens/GameOverScreen';
-import HUD              from './components/HUD';
-import Level1Paris      from './components/levels/Level1Paris';
-import Level2Flight     from './components/levels/Level2Flight';
-import Level3Brazil     from './components/levels/Level3Brazil';
-import { useSoundManager } from './hooks/useSoundManager';
+import StartScreen       from './components/screens/StartScreen';
+import PauseMenu         from './components/screens/PauseMenu';
+import LevelTransition   from './components/screens/LevelTransition';
+import VictoryScreen     from './components/screens/VictoryScreen';
+import GameOverScreen    from './components/screens/GameOverScreen';
+import LeaderboardScreen from './components/screens/LeaderboardScreen';
+import HUD               from './components/HUD';
+import Level1Paris       from './components/levels/Level1Paris';
+import Level2Flight      from './components/levels/Level2Flight';
+import Level3Brazil      from './components/levels/Level3Brazil';
+import { useSoundManager }  from './hooks/useSoundManager';
+import { useLeaderboard }   from './hooks/useLeaderboard';
 import { GAME_STATES, INITIAL_LIVES } from './game/constants';
 
 export default function App() {
-  const [gameState,   setGameState]   = useState(GAME_STATES.START);
-  const [level,       setLevel]       = useState(1);
-  const [score,       setScore]       = useState(0);
-  const [lives,       setLives]       = useState(INITIAL_LIVES);
-  const [totalScore,  setTotalScore]  = useState(0);
-  const [isMuted,     setIsMuted]     = useState(false);
+  const [gameState,    setGameState]    = useState(GAME_STATES.START);
+  const [level,        setLevel]        = useState(1);
+  const [score,        setScore]        = useState(0);
+  const [lives,        setLives]        = useState(INITIAL_LIVES);
+  const [totalScore,   setTotalScore]   = useState(0);
+  const [isMuted,      setIsMuted]      = useState(false);
+  const [highlightId,  setHighlightId]  = useState(null);
 
   const sound = useSoundManager();
+  const { scores, loading, error, fetchScores, submitScore } = useLeaderboard();
 
   // ── Keyboard shortcut: P = pause ──────────────────────────
   useEffect(() => {
@@ -105,6 +109,21 @@ export default function App() {
     setGameState(GAME_STATES.PLAYING);
   }, [sound]);
 
+  const handleViewLeaderboard = useCallback(async (submittedId = null) => {
+    setHighlightId(submittedId);
+    await fetchScores();
+    setGameState(GAME_STATES.LEADERBOARD);
+  }, [fetchScores]);
+
+  const handleSubmitThenLeaderboard = useCallback(async (name, sc) => {
+    const res = await submitScore(name, sc);
+    if (res?.error) return res;
+    // Fetch updated scores and find the submitted entry
+    await fetchScores();
+    setGameState(GAME_STATES.LEADERBOARD);
+    return res;
+  }, [submitScore, fetchScores]);
+
   const isPlaying = gameState === GAME_STATES.PLAYING;
   const isPaused  = gameState === GAME_STATES.PAUSED;
 
@@ -115,7 +134,11 @@ export default function App() {
 
           {/* ── START ── */}
           {gameState === GAME_STATES.START && (
-            <StartScreen key="start" onStart={handleStart} />
+            <StartScreen
+              key="start"
+              onStart={handleStart}
+              onLeaderboard={() => handleViewLeaderboard()}
+            />
           )}
 
           {/* ── GAME (PLAYING / PAUSED) ── */}
@@ -127,49 +150,15 @@ export default function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
             >
-              {level === 1 && (
-                <Level1Paris
-                  isActive={isPlaying}
-                  onScoreChange={handleScoreChange}
-                  onLivesChange={handleLivesChange}
-                  onLevelComplete={handleLevelComplete}
-                />
-              )}
-              {level === 2 && (
-                <Level2Flight
-                  isActive={isPlaying}
-                  onScoreChange={handleScoreChange}
-                  onLivesChange={handleLivesChange}
-                  onLevelComplete={handleLevelComplete}
-                />
-              )}
-              {level === 3 && (
-                <Level3Brazil
-                  isActive={isPlaying}
-                  onScoreChange={handleScoreChange}
-                  onLivesChange={handleLivesChange}
-                  onLevelComplete={handleLevelComplete}
-                />
-              )}
+              {level === 1 && <Level1Paris isActive={isPlaying} onScoreChange={handleScoreChange} onLivesChange={handleLivesChange} onLevelComplete={handleLevelComplete} />}
+              {level === 2 && <Level2Flight isActive={isPlaying} onScoreChange={handleScoreChange} onLivesChange={handleLivesChange} onLevelComplete={handleLevelComplete} />}
+              {level === 3 && <Level3Brazil isActive={isPlaying} onScoreChange={handleScoreChange} onLivesChange={handleLivesChange} onLevelComplete={handleLevelComplete} />}
 
-              <HUD
-                score={score}
-                lives={lives}
-                level={level}
-                isMuted={isMuted}
-                onPause={handlePause}
-                onToggleMute={handleToggleMute}
-              />
+              <HUD score={score} lives={lives} level={level} isMuted={isMuted} onPause={handlePause} onToggleMute={handleToggleMute} />
 
               <AnimatePresence>
                 {isPaused && (
-                  <PauseMenu
-                    key="pause"
-                    onResume={handleResume}
-                    onRestart={handleRestart}
-                    onToggleMute={handleToggleMute}
-                    isMuted={isMuted}
-                  />
+                  <PauseMenu key="pause" onResume={handleResume} onRestart={handleRestart} onToggleMute={handleToggleMute} isMuted={isMuted} />
                 )}
               </AnimatePresence>
             </motion.div>
@@ -177,21 +166,12 @@ export default function App() {
 
           {/* ── TRANSITION ── */}
           {gameState === GAME_STATES.TRANSITION && (
-            <LevelTransition
-              key={`t-${level}`}
-              fromLevel={level}
-              toLevel={level + 1}
-              onComplete={handleTransitionDone}
-            />
+            <LevelTransition key={`t-${level}`} fromLevel={level} toLevel={level + 1} onComplete={handleTransitionDone} />
           )}
 
           {/* ── GAME OVER ── */}
           {gameState === GAME_STATES.GAME_OVER && (
-            <GameOverScreen
-              key="over"
-              score={totalScore + score}
-              onRestart={handleRestart}
-            />
+            <GameOverScreen key="over" score={totalScore + score} onRestart={handleRestart} />
           )}
 
           {/* ── VICTORY ── */}
@@ -200,6 +180,21 @@ export default function App() {
               key="victory"
               totalScore={totalScore + score}
               onRestart={handleRestart}
+              onSubmitScore={handleSubmitThenLeaderboard}
+              onViewLeaderboard={() => handleViewLeaderboard()}
+            />
+          )}
+
+          {/* ── LEADERBOARD ── */}
+          {gameState === GAME_STATES.LEADERBOARD && (
+            <LeaderboardScreen
+              key="leaderboard"
+              scores={scores}
+              loading={loading}
+              error={error}
+              highlightId={highlightId}
+              onRestart={handleRestart}
+              onBack={() => setGameState(GAME_STATES.START)}
             />
           )}
 
